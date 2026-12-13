@@ -17,7 +17,8 @@ import numpy as np
 from collections import Counter
 from sklearn.compose import ColumnTransformer, make_column_selector
 from sklearn.impute import SimpleImputer
-from sklearn.pipeline import make_pipeline
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
 # -------------------------
@@ -140,24 +141,54 @@ def train_gb_pipeline(X_train=None, y_train=None):
 
     TODO: implement. The starter returns an unfitted pipeline / raises if sklearn is missing.
     """
-    try:
-        from sklearn.pipeline import Pipeline
-        from sklearn.ensemble import GradientBoostingClassifier
-    except Exception:
-        raise NotImplementedError("sklearn not available in the environment; install dependencies.")
+    if X_train is None or y_train is None:
+        raise ValueError("Both X_train and y_train are required.")
+    X_train = pd.DataFrame(X_train).drop(
+        columns=["G1", "G2", "G3", "at_risk"], errors="ignore"
+    )
 
     # Intentionally bare-bones pipeline (not fitted) so students must build preprocessor + fit
-    model = Pipeline([("classifier", GradientBoostingClassifier())])
     # The correct implementation should construct and include a named "preprocessor"
     # and call model.fit(X_train, y_train) before returning.
-    raise NotImplementedError(
-        "train_gb_pipeline() not implemented. Build a pipeline with a 'preprocessor' step and fit it."
+    classifier = GradientBoostingClassifier(
+        n_estimators=30, max_depth=2, min_samples_leaf=3, random_state=42
     )
+    model = Pipeline([
+        ("preprocessor", _make_preprocessor()),
+        ("classifier", classifier),
+    ])
+    y_train = np.asarray(y_train).reshape(-1)
+    return model.fit(X_train, y_train, classifier__sample_weight=_class_weights(y_train))
+
+
+def _class_weights(y):
+    """Give each class the same total weight using only the training labels."""
+    _, groups, counts = np.unique(y, return_inverse=True, return_counts=True)
+    return 1.0 / counts[groups]
 
 
 # -------------------------
 # Section C: Random Forest (From Scratch) skeleton
 # -------------------------
+def _training_arrays(X, y):
+    """Use positional row indices for both NumPy arrays and pandas inputs."""
+    X = np.asarray(X, dtype=float)
+    y = np.asarray(y).reshape(-1)
+    if X.ndim != 2 or not len(X) or len(X) != len(y):
+        raise ValueError("Expected a nonempty feature matrix with one label per row.")
+    if not np.isfinite(X).all() or not np.isin(y, [0, 1]).all():
+        raise ValueError("Expected finite numeric features and binary labels.")
+    return X, y.astype(int)
+
+
+def _entropy(labels):
+    """Binary entropy in bits, with no uncertainty at a pure node."""
+    p = labels.mean()
+    if p == 0 or p == 1:
+        return 0.0
+    return -p * np.log2(p) - (1 - p) * np.log2(1 - p)
+
+
 class DecisionTree:
     def __init__(self, max_depth=None):
         """
@@ -166,14 +197,63 @@ class DecisionTree:
         """
         self.max_depth = max_depth
         self.tree = None
+        self.feature_rng = None
 
     def fit(self, X, y):
         """Student: implement recursive split building and store in self.tree"""
-        raise NotImplementedError("DecisionTree.fit not implemented (student task)")
+        X, y = _training_arrays(X, y)
+        self.n_features_in_ = X.shape[1]
+        self.tree = self._build_tree(X, y, depth=0)
+        return self
+
+    def _build_tree(self, X, y, depth):
+        if np.all(y == y[0]):
+            return int(y[0])
+        features = np.flatnonzero(X.min(axis=0) < X.max(axis=0))
+        if len(features) == 0 or (self.max_depth is not None and depth >= self.max_depth):
+            return int(y.mean() > 0.5)
+
+        # A standalone tree checks all features. Forest trees sample at each node.
+        if self.feature_rng is not None:
+            count = min(len(features), int(np.sqrt(X.shape[1])))
+            features = self.feature_rng.choice(features, size=count, replace=False)
+
+        # The parent entropy is fixed, so the lowest child entropy gives the most gain.
+        best_score = np.inf
+        for feature in features:
+            column = X[:, feature]
+            values = np.unique(column)
+            for low, high in zip(values[:-1], values[1:]):
+                threshold = low / 2 + high / 2
+                if not low <= threshold < high:  # Adjacent floats can round to the upper value.
+                    threshold = low
+                left = column <= threshold
+                weight = left.mean()
+                score = weight * _entropy(y[left]) + (1 - weight) * _entropy(y[~left])
+                if score < best_score:
+                    best_score = score
+                    best_feature, best_threshold, best_left = feature, threshold, left
+
+        left_tree = self._build_tree(X[best_left], y[best_left], depth + 1)
+        right_tree = self._build_tree(X[~best_left], y[~best_left], depth + 1)
+        return best_feature, best_threshold, left_tree, right_tree
 
     def predict(self, X):
         """Student: implement prediction traversal using self.tree"""
-        raise NotImplementedError("DecisionTree.predict not implemented (student task)")
+        if self.tree is None:
+            raise ValueError("Fit the decision tree before predicting.")
+        X = np.asarray(X, dtype=float)
+        if X.ndim != 2 or X.shape[1] != self.n_features_in_:
+            raise ValueError("Expected the same number of features used during training.")
+
+        predictions = []
+        for row in X:
+            node = self.tree
+            while isinstance(node, tuple):
+                feature, threshold, left, right = node
+                node = left if row[feature] <= threshold else right
+            predictions.append(node)
+        return np.asarray(predictions, dtype=int)
 
 
 class RandomForest:
@@ -192,8 +272,31 @@ class RandomForest:
 
     def fit(self, X, y):
         """Student: implement bagging + DecisionTree training"""
-        raise NotImplementedError("RandomForest.fit not implemented (student task)")
+        X, y = _training_arrays(X, y)
+        size = len(X) if self.sample_size is None else self.sample_size
+        if self.n_estimators < 1 or size < 1:
+            raise ValueError("n_estimators and sample_size must be positive.")
+
+        rng = np.random.default_rng(self.random_state)
+        weights = _class_weights(y)
+        weights /= weights.sum()
+        self.trees = []
+        for _ in range(self.n_estimators):
+            rows = rng.choice(len(X), size=size, replace=True, p=weights)
+            tree = DecisionTree(max_depth=self.max_depth)
+            tree.feature_rng = rng
+            tree.fit(X[rows], y[rows])
+            self.trees.append(tree)
+        return self
+
+    def predict_proba(self, X):
+        """Return the fraction of trees voting for each class, ordered as [0, 1]."""
+        if not self.trees:
+            raise ValueError("Fit the random forest before predicting.")
+        votes = np.array([tree.predict(X) for tree in self.trees])
+        positive = votes.mean(axis=0)
+        return np.column_stack([1 - positive, positive])
 
     def predict(self, X):
         """Student: implement majority-vote across self.trees"""
-        raise NotImplementedError("RandomForest.predict not implemented (student task)")
+        return self.predict_proba(X).argmax(axis=1)
