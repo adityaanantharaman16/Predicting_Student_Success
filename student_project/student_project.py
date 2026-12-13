@@ -15,6 +15,10 @@ import os
 import pandas as pd
 import numpy as np
 from collections import Counter
+from sklearn.compose import ColumnTransformer, make_column_selector
+from sklearn.impute import SimpleImputer
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import MinMaxScaler, OneHotEncoder
 
 # -------------------------
 # Section A: Data Loading
@@ -38,11 +42,22 @@ def load_data(path=None):
     """
     # Helpful explicit error rather than returning None
     # Students should implement the loading logic described above.
-    raise NotImplementedError(
-        "load_data() is not implemented. Please load 'student-mat-mini.csv' (repo root) "
-        "or 'datasets/student-mat-mini.csv' and return a pandas DataFrame. "
-        "See scripts/generate_mini_dataset.py for generating the mini CSV."
-    )
+    if path is None:
+        root = Path(__file__).resolve().parents[1]
+        for name in (
+            "student-mat-mini.csv",
+            "datasets/student-mat-mini.csv",
+            "datasets/student-mat.csv",
+            "student-mat.csv",
+        ):
+            if (root / name).is_file():
+                path = root / name
+                break
+        else:
+            raise FileNotFoundError(f"No student dataset found in {root} or its datasets folder")
+
+    # The mini CSV uses commas and the full UCI file uses semicolons.
+    return pd.read_csv(path, sep=None, engine="python")
 
 
 # -------------------------
@@ -55,7 +70,11 @@ def summary_stats():
 
     TODO: implement using load_data().
     """
-    raise NotImplementedError("summary_stats() not implemented. Compute mean_G3 and median_absences.")
+    df = load_data()
+    return {
+        "mean_G3": df["G3"].mean(),
+        "median_absences": df["absences"].median(),
+    }
 
 
 def compute_correlations():
@@ -64,7 +83,26 @@ def compute_correlations():
 
     TODO: implement using load_data().
     """
-    raise NotImplementedError("compute_correlations() not implemented. Return df.corr(numeric_only=True).")
+    return load_data().corr(numeric_only=True)
+
+
+def _make_preprocessor():
+    """Build an unfitted transformer so validation rows can use the training fit."""
+    numeric = make_pipeline(
+        SimpleImputer(strategy="median", keep_empty_features=True),
+        MinMaxScaler(clip=True),
+    )
+    categorical = make_pipeline(
+        SimpleImputer(strategy="most_frequent", missing_values=pd.NA, keep_empty_features=True),
+        OneHotEncoder(handle_unknown="ignore", sparse_output=False),
+    )
+    return ColumnTransformer(
+        [
+            ("numeric", numeric, make_column_selector(dtype_include=np.number)),
+            ("categorical", categorical, make_column_selector(dtype_exclude=np.number)),
+        ],
+        verbose_feature_names_out=False,
+    ).set_output(transform="pandas")
 
 
 def preprocess_data(df):
@@ -81,7 +119,12 @@ def preprocess_data(df):
 
     NOTE: Tests assert target is exactly (G3 < 10) and will fail if you change it.
     """
-    raise NotImplementedError("preprocess_data(df) not implemented. See docstring for expected contract.")
+    at_risk = (df["G3"] < 10).astype(int)
+    # The mini CSV already includes a label. Never use it as a feature.
+    features = df.drop(columns=["G1", "G2", "G3", "at_risk"], errors="ignore")
+    processed = _make_preprocessor().fit_transform(features)
+    processed["at_risk"] = at_risk
+    return processed
 
 
 # -------------------------
