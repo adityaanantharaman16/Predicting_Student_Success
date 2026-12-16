@@ -219,3 +219,6 @@ __marimo__/
 /results/baseline/repeats.csv
 /results/baseline/summary.csv
 /results/baseline/timings.csv
+
+# Generated feature selection and stacking results
+/results/extensions/
