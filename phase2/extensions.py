@@ -1,4 +1,4 @@
-"""Run feature selection and stacking on the M6 splits with python -m phase2.extensions."""
+"""Run feature selection and stacking on the same folds as the baselines."""
 
 from time import perf_counter
 
@@ -60,7 +60,7 @@ def fit_stack(X, y):
 
 
 def evaluate_fold(X_train, y_train, X_valid):
-    # Refit the bases on the whole training fold. These are also the M6 comparisons.
+    # Refit the base classifiers on the entire outer training fold.
     meta = fit_stack(X_train, y_train)
     scores, full = base_scores(X_train, y_train, X_valid)
     scores["Stack"] = meta.predict_proba(scores)[:, 1]
