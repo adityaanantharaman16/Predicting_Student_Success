@@ -222,3 +222,6 @@ __marimo__/
 
 # Generated feature selection and stacking results
 /results/extensions/
+
+# Generated online learning results
+/results/online/
