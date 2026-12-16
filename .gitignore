@@ -210,3 +210,12 @@ cython_debug/
 marimo/_static/
 marimo/_lsp/
 __marimo__/
+
+# Local baseline notes, tests and generated results
+/phase2/README.md
+/phase2/__init__.py
+/tests/test_baselines.py
+/results/baseline/fold_assignments.csv
+/results/baseline/repeats.csv
+/results/baseline/summary.csv
+/results/baseline/timings.csv
