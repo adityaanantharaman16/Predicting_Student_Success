@@ -1,4 +1,4 @@
-# CS4100 Student Success Prediction
+# Student Success Prediction
 
 The Phase 1 implementation is in `student_project/student_project.py`. The Phase 2
 experiments use all 395 rows of `datasets/student-mat.csv` with seed 42.
