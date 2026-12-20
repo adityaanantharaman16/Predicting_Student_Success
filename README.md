@@ -40,7 +40,3 @@ fresh times. To recover Table 3, the last command takes medians of the original
 100 measurements in `phase2/report_timings.csv` (25 folds × 4 configurations).
 This file is independent of model training and is never overwritten by a run.
 
-## Course instructions
-
-- [Phase 1](docs/Phase1_Instructions.md) and [FAQs](docs/Phase1_FAQs.md)
-- [CS4100 Phase 2](docs/CS4100%20Phase%202%20Instructions.md)
